@@ -1,0 +1,155 @@
+<!doctype html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<title>Tetris — Mobile Friendly</title>
+<style>
+  :root{--cell:calc(min(7vw,28px));--cols:10;--rows:20}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;background:#071018;color:#e6eef8;display:flex;flex-direction:column;min-height:100vh}
+  .game{display:flex;gap:10px;align-items:flex-start;justify-content:center;padding:10px}
+  .board{display:grid;grid-template-columns:repeat(var(--cols),var(--cell));grid-template-rows:repeat(var(--rows),var(--cell));gap:2px;background:#071018;padding:6px;border-radius:8px}
+  .cell{width:var(--cell);height:var(--cell);background:transparent;border-radius:4px}
+  .occupied{box-shadow:inset 0 -6px rgba(0,0,0,0.25)}
+  .I{background:#4fe3ff}
+  .J{background:#4758ff}
+  .L{background:#ff9f3f}
+  .O{background:#ffd84f}
+  .S{background:#55f05d}
+  .T{background:#b94cff}
+  .Z{background:#ff5c66}.panel{width:120px} .stat{font-size:14px;margin-bottom:8px} .big{font-weight:700;font-size:18px} .next{display:grid;grid-template-columns:repeat(4,var(--cell));grid-template-rows:repeat(4,var(--cell));gap:2px;padding:6px;background:#071018;border-radius:8px}
+
+.controlsMobile{position:fixed;left:0;right:0;bottom:6px;display:flex;justify-content:space-around;gap:8px;padding:6px} .btn{flex:1;max-width:120px;background:rgba(255,255,255,0.04);border-radius:9px;padding:10px;text-align:center;font-weight:600;user-select:none} .btn:active{transform:translateY(1px)} .small{font-size:12px;color:#9fb6c9} header{padding:8px 12px;text-align:center;font-weight:700} footer{font-size:12px;text-align:center;padding:6px;color:#6f8aa0} </style>
+
+</head>
+<body>
+<header>TETRIS — Mobile (Touch controls)</header>
+<div class="game">
+  <div id="board" class="board" tabindex="0" aria-label="tetris board"></div>
+  <div class="panel">
+    <div class="stat">Score <div id="score" class="big">0</div></div>
+    <div class="stat small">Level: <span id="level">1</span></div>
+    <div class="stat small">Lines: <span id="lines">0</span></div>
+    <div>Next</div>
+    <div id="next" class="next"></div>
+    <div style="margin-top:8px"><button id="restart">Restart</button></div>
+  </div>
+</div><div class="controlsMobile">
+  <div class="btn" id="left">◀</div>
+  <div class="btn" id="right">▶</div>
+  <div class="btn" id="rotate">⤴</div>
+  <div class="btn" id="drop">↓</div>
+  <div class="btn" id="hard">⤒</div>
+</div>
+<footer>Open this file in your Android browser. Tap buttons to play — no external keyboard needed.</footer><script>
+// Lightweight DOM-based Tetris for mobile
+const COLS=10, ROWS=20;
+const boardEl = document.getElementById('board');
+const nextEl = document.getElementById('next');
+const scoreEl = document.getElementById('score');
+const levelEl = document.getElementById('level');
+const linesEl = document.getElementById('lines');
+const restartBtn = document.getElementById('restart');
+
+// build DOM grid
+const cells = [];
+for(let r=0;r<ROWS;r++){
+  for(let c=0;c<COLS;c++){
+    const d = document.createElement('div'); d.className='cell'; boardEl.appendChild(d); cells.push(d);
+  }
+}
+
+const nextCells = [];
+for(let i=0;i<16;i++){ const d=document.createElement('div'); d.className='cell'; nextEl.appendChild(d); nextCells.push(d); }
+
+const SHAPES = {
+ I:[[0,1,0,0],[0,1,0,0],[0,1,0,0],[0,1,0,0]],
+ J:[[1,0,0],[1,1,1],[0,0,0]],
+ L:[[0,0,1],[1,1,1],[0,0,0]],
+ O:[[1,1],[1,1]],
+ S:[[0,1,1],[1,1,0],[0,0,0]],
+ T:[[0,1,0],[1,1,1],[0,0,0]],
+ Z:[[1,1,0],[0,1,1],[0,0,0]]
+};
+const TYPES = Object.keys(SHAPES);
+
+function createEmpty(){ return Array.from({length:ROWS}, ()=> Array(COLS).fill(null)); }
+let board = createEmpty();
+
+function rnd(){ return TYPES[Math.floor(Math.random()*TYPES.length)]; }
+
+function cloneShape(shape){ return shape.map(r=>r.slice()); }
+
+function newPiece(){ const type=rnd(); const shape = cloneShape(SHAPES[type]); return {type,shape,x:Math.floor((COLS-shape[0].length)/2),y:-shape.length+1}; }
+
+let current = newPiece(); let next = newPiece();
+let score=0, level=1, lines=0; let interval=800; let tickId=null; let paused=false; let gameOver=false;
+
+function drawBoard(){ // update DOM cells
+ for(let r=0;r<ROWS;r++){
+   for(let c=0;c<COLS;c++){
+     const v = board[r][c]; const idx = r*COLS+c; const el = cells[idx]; el.className='cell'; if(v){ el.classList.add(v); el.classList.add('occupied'); }
+   }
+ }
+ // draw current
+ current.shape.forEach((row,ry)=> row.forEach((cell,cx)=>{
+   if(!cell) return; const x = current.x+cx, y = current.y+ry; if(y>=0 && y<ROWS && x>=0 && x<COLS){ const el = cells[y*COLS+x]; el.className='cell '+current.type+' occupied'; }
+ }));
+}
+
+function drawNext(){ nextCells.forEach(el=>el.className='cell'); const shape=next.shape; const offY=Math.floor((4-shape.length)/2); const offX=Math.floor((4-shape[0].length)/2);
+ for(let r=0;r<shape.length;r++) for(let c=0;c<shape[r].length;c++) if(shape[r][c]){ const idx=(offY+r)*4 + (offX+c); if(nextCells[idx]) nextCells[idx].classList.add(next.type); }
+}
+
+function collide(piece,dx=0,dy=0){ const shape=piece.shape; for(let r=0;r<shape.length;r++) for(let c=0;c<shape[r].length;c++) if(shape[r][c]){
+   const x=piece.x+c+dx, y=piece.y+r+dy; if(x<0||x>=COLS||y>=ROWS) return true; if(y>=0 && board[y][x]) return true; }
+ return false; }
+
+function merge(){ current.shape.forEach((row,ry)=> row.forEach((cell,cx)=>{ if(!cell) return; const x=current.x+cx, y=current.y+ry; if(y>=0) board[y][x]=current.type; })); }
+
+function clearLines(){ let removed=0; for(let r=ROWS-1;r>=0;r--){ if(board[r].every(c=>c)){ board.splice(r,1); board.unshift(Array(COLS).fill(null)); removed++; r++; }} if(removed){ const scoreTable={1:40,2:100,3:300,4:1200}; score += (scoreTable[removed]||removed*100)*level; lines += removed; level=Math.floor(lines/10)+1; interval=Math.max(80,800 - (level-1)*60); updateHUD(); }}
+
+function updateHUD(){ scoreEl.textContent=score; levelEl.textContent=level; linesEl.textContent=lines; }
+
+function lock(){ merge(); clearLines(); current = next; next = newPiece(); drawNext(); if(collide(current,0,0)){ gameOver=true; clearInterval(tickId); alert('Game over! Score: '+score); } }
+
+function tick(){ if(paused || gameOver) return; current.y++; if(collide(current,0,0)){ current.y--; lock(); } drawBoard(); }
+
+function start(){ if(tickId) clearInterval(tickId); tickId = setInterval(tick, interval); }
+
+function move(dx){ if(gameOver) return; current.x+=dx; if(collide(current,0,0)) current.x-=dx; drawBoard(); }
+function softDrop(){ if(gameOver) return; current.y++; if(collide(current,0,0)){ current.y--; lock(); } drawBoard(); }
+function hardDrop(){ if(gameOver) return; while(!collide(current,0,1)) current.y++; lock(); drawBoard(); }
+
+function rotateCW(){ if(gameOver) return; const old = current.shape; const N = old.length; const rot = Array.from({length:N}, ()=>Array(N).fill(0)); for(let r=0;r<N;r++) for(let c=0;c<N;c++) rot[c][N-1-r]=old[r][c]; // wall kicks simple
+ const saveX=current.x; for(let kick of [0, -1, 1, -2, 2]){ current.shape=rot; current.x = saveX + kick; if(!collide(current,0,0)) { drawBoard(); return; } }
+ current.shape = old; }
+
+// buttons
+document.getElementById('left').addEventListener('touchstart', e=>{ e.preventDefault(); move(-1); });
+document.getElementById('right').addEventListener('touchstart', e=>{ e.preventDefault(); move(1); });
+document.getElementById('rotate').addEventListener('touchstart', e=>{ e.preventDefault(); rotateCW(); });
+document.getElementById('drop').addEventListener('touchstart', e=>{ e.preventDefault(); softDrop(); });
+document.getElementById('hard').addEventListener('touchstart', e=>{ e.preventDefault(); hardDrop(); });
+
+// also support mouse clicks for desktops
+['left','right','rotate','drop','hard'].forEach(id=>{ document.getElementById(id).addEventListener('mousedown', e=>{ e.preventDefault(); document.getElementById(id).dispatchEvent(new Event('touchstart')); }); });
+
+// keyboard support (if available)
+window.addEventListener('keydown', e=>{
+ if(e.key==='ArrowLeft') move(-1);
+ if(e.key==='ArrowRight') move(1);
+ if(e.key==='ArrowDown') softDrop();
+ if(e.key===' ') hardDrop();
+ if(e.key==='ArrowUp' || e.key.toLowerCase()==='x') rotateCW();
+});
+
+restartBtn.addEventListener('click', ()=>{ board=createEmpty(); current=newPiece(); next=newPiece(); score=0; level=1; lines=0; interval=800; gameOver=false; updateHUD(); drawNext(); drawBoard(); start(); });
+
+// init
+updateHUD(); drawNext(); drawBoard(); start();
+
+</script></body>
+</html>
